@@ -1,4 +1,9 @@
 import type { NextConfig } from 'next'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const workspaceEnv = resolve(process.cwd(), '../../.env.development.local')
+if (process.env.NODE_ENV === 'development' && existsSync(workspaceEnv)) process.loadEnvFile(workspaceEnv)
 
 const config: NextConfig = {
   async headers() {
