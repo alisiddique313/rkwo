@@ -1,4 +1,4 @@
-import { boolean, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, date, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
 
 const rkwo = pgSchema('rkwo')
 
@@ -38,6 +38,21 @@ export const account = rkwo.table('account', {
   password: text('password'),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+})
+
+export const donorProfile = rkwo.table('donor_profile', {
+  userId: text('user_id').primaryKey(),
+  bloodGroup: text('blood_group').notNull(),
+  phone: text('phone').notNull(),
+  city: text('city').notNull(),
+  district: text('district').notNull(),
+  area: text('area').notNull(),
+  lastDonationDate: date('last_donation_date'),
+  available: boolean('available').notNull().default(false),
+  contactVisibility: text('contact_visibility').notNull().default('private'),
+  consent: boolean('consent').notNull().default(false),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
 })
 
 export const verification = rkwo.table('verification', {
