@@ -21,7 +21,7 @@ export default function Home() {
     const values = Object.fromEntries(new FormData(form).entries());
     setBusy(true); setNotice('');
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/api/community/${formKind === 'donor' ? 'donors' : 'blood-requests'}`, {
+      const response = await fetch(`/api/rkwo/community/${formKind === 'donor' ? 'donors' : 'blood-requests'}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
       });
       const result = await response.json().catch(() => ({}));

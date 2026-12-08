@@ -1,2 +1,0 @@
-import {canAccessPortal} from './portal-policy';
-describe('portal policy',()=>{it('allows donors only into donor portal',()=>{expect(canAccessPortal('donor','DONOR')).toBe(true);expect(canAccessPortal('admin','DONOR')).toBe(false)});it('allows super admin oversight',()=>{expect(canAccessPortal('admin','SUPER_ADMIN')).toBe(true)});it('does not grant volunteer staff portal access',()=>{expect(canAccessPortal('staff','VOLUNTEER')).toBe(false)})});

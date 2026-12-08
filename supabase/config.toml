@@ -1,0 +1,4 @@
+project_id = "dcxirumcxijiteheyfvk"
+
+[functions.rkwo-api]
+verify_jwt = false

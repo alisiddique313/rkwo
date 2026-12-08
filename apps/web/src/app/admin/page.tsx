@@ -7,7 +7,7 @@ import './admin.css';
 type Donor = { id:string; full_name:string; phone:string; blood_group:string; district:string; availability:string; review_status:string; created_at:string };
 type BloodRequest = { id:string; contact_name:string; phone:string; blood_group:string; units:number; location:string; urgency:string; status:string; created_at:string };
 type Overview = { totalDonors:number; totalRequests:number; pendingDonors:number; urgentRequests:number };
-const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const api = `/api/rkwo/community/admin`;
 let supabase: SupabaseClient | null = null;
 function authClient() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) throw new Error('Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to apps/web/.env.local, then restart.');
@@ -31,7 +31,7 @@ export default function AdminPage() {
 
   const apiCall=useCallback(async(path:string, options:RequestInit={})=>{
     if(!session?.access_token) throw new Error('Please sign in again.');
-    const response=await fetch(`${api}/api/community/admin/${path}`,{...options,headers:{'Content-Type':'application/json','Authorization':`Bearer ${session.access_token}`,...options.headers}});
+    const response=await fetch(`${api}/${path}`,{...options,headers:{'Content-Type':'application/json','apikey':process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY||'','Authorization':`Bearer ${session.access_token}`,...options.headers}});
     const result=await response.json().catch(()=>({}));
     if(!response.ok) throw new Error(typeof result.message==='string'?result.message:'Admin request failed.');
     return result;

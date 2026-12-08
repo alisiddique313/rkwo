@@ -24,9 +24,9 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck
-      - name: API tests
+      - name: Web tests
         run: pnpm test
-      - name: Build web and API
-        run: pnpm --filter @rkwo/api build && pnpm --filter @rkwo/web build
+      - name: Build web
+        run: pnpm --filter @rkwo/web build
       - name: Dependency audit
         run: pnpm audit --audit-level high

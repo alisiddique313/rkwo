@@ -1,25 +1,14 @@
-# RKWO fundraising security checklist
+# Security checklist
 
-## Sepolia test setup
-- [ ] Keep `SUPABASE_SERVICE_ROLE_KEY` only in API environment.
-- [ ] Set a read-only `SEPOLIA_RPC_URL`; no server private key is needed for donation verification.
-- [ ] Verify deployed Sepolia Safe has exactly the three approved owner addresses and threshold 2.
-- [ ] Activate only the verified Safe; mainnet treasury creation is blocked.
-- [ ] Verify official Circle Sepolia USDC address is pinned server-side: `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`.
-- [ ] Confirm donation verifier rejects wrong chain, wrong token, wrong recipient, failed receipt, insufficient confirmations and duplicate log entries.
-- [ ] Confirm anonymous donor rows have no name/email and no private donor fields are written on-chain.
-- [ ] Configure distinct verified Supabase Auth users for Super Admin and Finance Manager roles.
-- [ ] Confirm requester cannot approve own expense and both roles must approve.
-- [ ] Confirm outgoing on-chain expense reconciliation matches exact USDC amount, active Safe sender and destination address.
-- [ ] Confirm audit log has no update/delete grants for service role.
-
-## Before mainnet
-- [ ] Independent smart-contract and application security audit.
-- [ ] Legal/compliance approval for Pakistan and target donor jurisdictions.
-- [ ] Safe signer identity, hardware wallet, recovery, succession and emergency process.
-- [ ] Mainnet USDC contract configuration independently reviewed; do not reuse Sepolia address.
-- [ ] Production confirmation policy and monitoring.
-- [ ] Rate limiting, CAPTCHA/abuse protection and RPC outage handling.
-- [ ] Donor privacy notice, retention/deletion process and support contact.
-- [ ] Supabase backups and incident response exercise.
-- [ ] Mainnet feature remains disabled until separate release approval.
+- [ ] Rotate any service-role or RPC credentials ever pasted into chat or committed.
+- [ ] Service-role key and RPC secrets exist only in Supabase Edge Function secrets.
+- [ ] Frontend uses only anon/publishable key.
+- [ ] RLS is enabled and direct browser access to donor, blood request, fundraising and audit tables is revoked.
+- [ ] Edge Function validates Supabase JWT and active `profiles.role` on every admin route.
+- [ ] Admin emails are verified; Super Admin and Finance Manager are separate people/accounts.
+- [ ] Audit logs are append-only for application roles.
+- [ ] Public form endpoints receive rate limiting/CAPTCHA before production exposure.
+- [ ] Sepolia-only chain ID and official Circle USDC contract are enforced.
+- [ ] Safe owner list and 2-of-3 threshold are verified on-chain.
+- [ ] Duplicate donation logs and expense payment hashes are prevented by database uniqueness constraints.
+- [ ] Mainnet remains disabled pending independent review.

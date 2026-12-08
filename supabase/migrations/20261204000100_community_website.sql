@@ -34,7 +34,7 @@ create index if not exists blood_requests_status_created_idx on public.blood_req
 alter table public.blood_donor_registrations enable row level security;
 alter table public.blood_requests enable row level security;
 
--- No anon/authenticated table access. The NestJS server uses the service-role key,
+-- No anon/authenticated table access. The trusted Supabase Edge Function uses the service-role key,
 -- which must remain secret and only be configured in the API hosting environment.
 revoke all on table public.blood_donor_registrations from anon, authenticated;
 revoke all on table public.blood_requests from anon, authenticated;
