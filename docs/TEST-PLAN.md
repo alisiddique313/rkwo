@@ -7,29 +7,36 @@
 - [ ] `pnpm build` passes.
 - [ ] `pnpm contracts:compile` and `pnpm contracts:test` pass.
 
-## Supabase
-- [ ] Apply community, fundraising foundation and payment reconciliation migrations in order.
-- [ ] RLS blocks anon/authenticated direct reads and writes on private fundraising tables.
-- [ ] API service role can insert/select records; audit log remains append-only.
+## Supabase backend
+- [ ] Apply all four SQL migrations in timestamp order.
+- [ ] Auth signup trigger creates a `profiles` row and assigns known staff roles.
+- [ ] Admin Edge Function calls require a verified JWT and active role profile.
+- [ ] RLS blocks anon/authenticated direct reads and writes on private operational tables.
+- [ ] Edge Function service role can perform intended operations.
+
+## Community forms
+- [ ] Public blood donor registration validates input and inserts a private row.
+- [ ] Public blood request validates input and inserts a private row.
+- [ ] Admin can list records and update donor/request status.
 
 ## Donation flow
 - [ ] Public page lists active campaigns only.
-- [ ] Treasury is not shown as ready until a deployed Safe passes on-chain 2-of-3 owner verification.
-- [ ] Donor can connect wallet on Sepolia and transfer official Sepolia USDC to the Safe.
-- [ ] API rejects wrong chain, failed receipt, wrong token, wrong sender/recipient, unconfirmed transaction and duplicate transfer log.
-- [ ] Anonymous donation saves no donor name/email; identified donation stores only optional details in Supabase.
-- [ ] Confirmed donation updates campaign totals and appears in admin dashboard with Etherscan testnet proof.
+- [ ] Treasury is not ready until deployed Safe passes live 2-of-3 owner verification.
+- [ ] Donor can connect wallet on Sepolia and transfer official Sepolia USDC to Safe.
+- [ ] Edge Function rejects wrong chain, failed receipt, wrong token, wrong sender/recipient, insufficient confirmations and duplicate transaction.
+- [ ] Anonymous donation stores no donor name/email; identified donation stores optional details off-chain.
+- [ ] Confirmed donation updates campaign totals and appears in admin dashboard.
 
 ## Fund utilization
-- [ ] Ordinary admin can create a pending expense.
+- [ ] Admin can create a pending expense.
 - [ ] Requester cannot approve own expense.
 - [ ] Super Admin and Finance Manager are distinct roles and both must approve.
-- [ ] A rejection prevents approval; duplicate approval from same user is rejected.
-- [ ] On-chain expense can only be marked paid after verifying exact USDC transfer from Safe to recipient.
-- [ ] Off-chain expense requires a bank/voucher/payment reference before marking paid.
+- [ ] Rejection prevents approval; duplicate decision from same user is rejected.
+- [ ] On-chain expense can be marked paid only after exact Safe USDC transfer verification.
+- [ ] Off-chain expense requires a payment reference.
 - [ ] Paid expenses update utilized and available USDC totals.
 
 ## Production safety
-- [ ] Mainnet donation/treasury config is rejected.
+- [ ] Mainnet donation/treasury configuration remains disabled.
 - [ ] Service-role key is absent from browser bundle.
-- [ ] Rate limiting, privacy notice, monitoring and backups are reviewed before launch.
+- [ ] Public form rate limiting/CAPTCHA, privacy notice, monitoring and backups are reviewed before launch.

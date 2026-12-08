@@ -1,6 +1,6 @@
 -- RKWO Phase 1: fundraising foundation (no live payment processing in this phase).
 -- Apply in Supabase SQL Editor after 20261204000100_community_website.sql.
--- Private donor data and administrative records are accessed only by the NestJS service role.
+-- Private donor data and administrative records are accessed only by the trusted Supabase Edge Function service role.
 
 create extension if not exists pgcrypto;
 
@@ -147,7 +147,7 @@ create table if not exists public.fund_audit_logs (
  drop trigger if exists fund_expenses_updated_at on public.fund_expenses;
  create trigger fund_expenses_updated_at before update on public.fund_expenses for each row execute function public.set_updated_at();
 
--- Every fundraising table is private. The NestJS API performs admin checks and uses service_role.
+-- Every fundraising table is private. The Supabase Edge Function performs admin checks and uses service_role.
 do $$
 declare t text;
 begin
