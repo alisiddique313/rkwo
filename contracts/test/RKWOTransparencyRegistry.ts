@@ -1,0 +1,7 @@
+import { expect } from 'chai'; import { ethers } from 'hardhat';
+describe('RKWOTransparencyRegistry',()=>{async function setup(){const [owner,anchor,outsider]=await ethers.getSigners();const F=await ethers.getContractFactory('RKWOTransparencyRegistry');const c=await F.deploy(owner.address);await c.waitForDeployment();return {c,owner,anchor,outsider};}
+it('allows owner to anchor a unique hash',async()=>{const {c}=await setup();const h=ethers.keccak256(ethers.toUtf8Bytes('opaque test commitment'));await expect(c.anchor(h,0,1)).to.emit(c,'CommitmentAnchored');expect(await c.commitmentCount()).eq(1);});
+it('requires authorization for a separate anchor',async()=>{const {c,anchor}=await setup();const h=ethers.keccak256(ethers.toUtf8Bytes('another opaque commitment'));await expect(c.connect(anchor).anchor(h,1,2)).to.be.revertedWith('not authorized anchor');await c.setAnchor(anchor.address,true);await expect(c.connect(anchor).anchor(h,1,2)).to.emit(c,'CommitmentAnchored');});
+it('rejects duplicate commitments and zero hash',async()=>{const {c}=await setup();const h=ethers.keccak256(ethers.toUtf8Bytes('unique'));await c.anchor(h,0,1);await expect(c.anchor(h,0,2)).to.be.revertedWith('hash already anchored');await expect(c.anchor(ethers.ZeroHash,0,3)).to.be.revertedWith('empty hash');});
+it('can pause anchoring',async()=>{const {c}=await setup();await c.pause();const h=ethers.keccak256(ethers.toUtf8Bytes('paused'));await expect(c.anchor(h,0,1)).to.be.reverted;});
+});

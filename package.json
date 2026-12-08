@@ -1,0 +1,19 @@
+{
+  "name": "rkwo-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @rkwo/api --filter @rkwo/web dev",
+    "build": "pnpm --filter @rkwo/api build && pnpm --filter @rkwo/web build",
+    "test": "pnpm --filter @rkwo/api test",
+    "typecheck": "pnpm --filter @rkwo/api typecheck && pnpm --filter @rkwo/web typecheck",
+    "contracts:compile": "pnpm --filter @rkwo/contracts compile",
+    "contracts:test": "pnpm --filter @rkwo/contracts test",
+    "db:migrate": "pnpm --filter @rkwo/api db:migrate",
+    "db:seed-users": "node scripts/seed-admin-users.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}
