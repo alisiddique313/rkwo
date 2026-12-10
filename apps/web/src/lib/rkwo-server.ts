@@ -1,4 +1,20 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import {
+  Interface,
+  JsonRpcProvider,
+  formatUnits,
+  getAddress,
+} from 'ethers';
+
+const CHAIN = 11155111;
+const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238');
+const transferInterface = new Interface([
+  'event Transfer(address indexed from,address indexed to,uint256 value)',
+]);
+const MIN_CONFIRMATIONS = Math.max(
+  1,
+  Number(process.env.SEPOLIA_MIN_CONFIRMATIONS || 1),
+);
 
 export class HttpError extends Error {
   constructor(
@@ -27,6 +43,15 @@ export function getServiceDb(): SupabaseClient {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
+
+function sepoliaProvider() {
+  const rpc = process.env.SEPOLIA_RPC_URL || 'https://rpc.sepolia.org';
+  return new JsonRpcProvider(rpc, CHAIN, { staticNetwork: true });
+}
+
+const uuid = (v: unknown) =>
+  typeof v === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 
 export async function requireAdmin(req: Request, db: SupabaseClient) {
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -148,8 +173,144 @@ export async function handleRkwoApi(req: Request, pathParts: string[]) {
     });
   }
 
+  if (path === 'community/fundraising/donations/verify' && method === 'POST') {
+    const p = await req.json().catch(() => fail(400, 'Invalid JSON body.'));
+    if (!uuid(p.campaignId) || !/^0x[a-fA-F0-9]{64}$/.test(p.txHash || '')) {
+      fail(400, 'Campaign or transaction hash is invalid.');
+    }
+    if (p.isAnonymous && (p.displayName || p.email)) {
+      fail(400, 'Anonymous donations cannot include name or email.');
+    }
+
+    const [{ data: campaign }, { data: treasuryRow }] = await Promise.all([
+      db.from('fundraising_campaigns').select('id,title,status').eq('id', p.campaignId).maybeSingle(),
+      db
+        .from('treasury_wallets')
+        .select('wallet_address')
+        .eq('network', 'ethereum-sepolia')
+        .eq('is_active', true)
+        .eq('verification_status', 'verified')
+        .maybeSingle(),
+    ]);
+
+    if (!campaign || campaign.status !== 'active' || !treasuryRow) {
+      fail(400, 'Campaign or verified RKWO Sepolia treasury is unavailable.');
+    }
+
+    const rpc = sepoliaProvider();
+    let receipt;
+    let tx;
+    let block: number;
+    try {
+      [receipt, tx, block] = await Promise.all([
+        rpc.getTransactionReceipt(p.txHash),
+        rpc.getTransaction(p.txHash),
+        rpc.getBlockNumber(),
+      ]);
+    } catch (error) {
+      console.error('[donations/verify] RPC error', error);
+      fail(502, 'Could not reach Sepolia RPC. Set SEPOLIA_RPC_URL on Vercel and retry.');
+    }
+
+    if (!receipt || !tx || receipt.status !== 1) {
+      fail(400, 'Sepolia transaction was not found or failed.');
+    }
+
+    const confirmations = block - receipt.blockNumber + 1;
+    if (confirmations < MIN_CONFIRMATIONS) {
+      fail(400, `Transaction needs ${MIN_CONFIRMATIONS} confirmations.`);
+    }
+
+    const treasury = getAddress(treasuryRow.wallet_address);
+    const sender = getAddress(tx.from);
+    const matches = receipt.logs
+      .filter((l) => l.address.toLowerCase() === USDC.toLowerCase())
+      .map((log) => {
+        try {
+          return { log, ev: transferInterface.parseLog(log) };
+        } catch {
+          return { log, ev: null };
+        }
+      })
+      .filter(
+        (x) =>
+          !!x.ev &&
+          getAddress(x.ev.args.from) === sender &&
+          getAddress(x.ev.args.to) === treasury &&
+          x.ev.args.value > 0n,
+      );
+
+    if (!matches.length) {
+      fail(400, 'No official Sepolia USDC transfer to the RKWO treasury wallet was found.');
+    }
+
+    const { data: dupe } = await db
+      .from('blockchain_donations')
+      .select('id')
+      .eq('network', 'ethereum-sepolia')
+      .eq('tx_hash', p.txHash)
+      .limit(1);
+    if (dupe?.length) fail(409, 'This transaction has already been recorded.');
+
+    const { data: donor, error: donorError } = await db
+      .from('donor_profiles')
+      .insert({
+        display_name: p.isAnonymous ? null : p.displayName || null,
+        email: p.isAnonymous ? null : p.email || null,
+        is_anonymous: !!p.isAnonymous,
+        consent_to_contact: !p.isAnonymous && !!p.consentToContact,
+      })
+      .select('id')
+      .single();
+    if (donorError || !donor) fail(500, 'Could not save donor record.');
+
+    const inserted = [];
+    for (const x of matches) {
+      const amount = formatUnits(x.ev!.args.value, 6);
+      const { data, error } = await db
+        .from('blockchain_donations')
+        .insert({
+          campaign_id: p.campaignId,
+          donor_id: donor.id,
+          network: 'ethereum-sepolia',
+          chain_id: CHAIN,
+          token_symbol: 'USDC',
+          token_contract_address: USDC,
+          tx_hash: p.txHash,
+          log_index: Number(x.log.index),
+          block_number: receipt.blockNumber,
+          donor_wallet_address: sender,
+          treasury_wallet_address: treasury,
+          amount,
+          status: 'confirmed',
+          confirmation_count: confirmations,
+          verified_at: new Date().toISOString(),
+        })
+        .select('id,amount,tx_hash,log_index')
+        .single();
+      if (error || !data) fail(409, 'Donation log already recorded or could not be saved.');
+      inserted.push(data);
+      await db.from('fund_audit_logs').insert({
+        actor_id: null,
+        action: 'donation.verified',
+        entity_type: 'blockchain_donation',
+        entity_id: data.id,
+        details: { campaignId: p.campaignId, txHash: p.txHash, amount },
+      });
+    }
+
+    return json({
+      success: true,
+      network: 'ethereum-sepolia',
+      campaign: campaign.title,
+      donorWallet: sender,
+      confirmations,
+      donations: inserted,
+      explorerUrl: `https://sepolia.etherscan.io/tx/${p.txHash}`,
+    });
+  }
+
   if (!path.startsWith('community/admin/')) {
-    // Public donation verify and any other unhandled public routes go to Edge Function.
     return proxyToEdgeFunction(req, path);
   }
 

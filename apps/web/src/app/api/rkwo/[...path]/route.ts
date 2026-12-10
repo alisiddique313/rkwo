@@ -9,13 +9,19 @@ async function handle(req: Request, context: { params: Promise<{ path: string[] 
     return await handleRkwoApi(req, path || []);
   } catch (error) {
     if (error instanceof HttpError) {
-      return json(
-        { message: error.status === 500 ? 'The RKWO service could not complete this request.' : error.message },
-        error.status,
-      );
+      console.error('[api/rkwo]', error.status, error.message);
+      return json({ message: error.message }, error.status);
     }
     console.error('[api/rkwo]', error);
-    return json({ message: 'The RKWO service could not complete this request.' }, 500);
+    return json(
+      {
+        message:
+          error instanceof Error
+            ? error.message
+            : 'The RKWO service could not complete this request.',
+      },
+      500,
+    );
   }
 }
 
