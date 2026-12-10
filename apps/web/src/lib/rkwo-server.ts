@@ -373,13 +373,27 @@ export async function handleRkwoApi(req: Request, pathParts: string[]) {
 
   if (adminPath === 'fundraising/treasury' && method === 'POST') {
     const p = await req.json().catch(() => fail(400, 'Invalid JSON body.'));
-    const owners = Array.isArray(p.ownerAddresses) ? p.ownerAddresses : [];
-    if (
-      p.network !== 'ethereum-sepolia' ||
-      owners.length !== 3 ||
-      new Set(owners.map((x: string) => String(x).toLowerCase())).size !== 3
-    ) {
-      fail(400, 'Provide three unique owner addresses for Ethereum Sepolia. Mainnet is disabled.');
+    if (p.network !== 'ethereum-sepolia') {
+      fail(400, 'Only Ethereum Sepolia is enabled. Mainnet is disabled.');
+    }
+    if (typeof p.walletAddress !== 'string' || !/^0x[a-fA-F0-9]{40}$/.test(p.walletAddress)) {
+      fail(400, 'Invalid treasury wallet address.');
+    }
+    const owners = (
+      Array.isArray(p.ownerAddresses) && p.ownerAddresses.length
+        ? p.ownerAddresses
+        : [p.walletAddress]
+    )
+      .map((x: string) => String(x).trim())
+      .filter(Boolean);
+    if (owners.length < 1 || owners.length > 3) {
+      fail(400, 'Provide 1 to 3 owner addresses.');
+    }
+    if (new Set(owners.map((x: string) => x.toLowerCase())).size !== owners.length) {
+      fail(400, 'Owner addresses must be unique.');
+    }
+    for (const owner of owners) {
+      if (!/^0x[a-fA-F0-9]{40}$/.test(owner)) fail(400, 'Invalid owner address.');
     }
     const { data, error } = await db
       .from('treasury_wallets')
@@ -388,7 +402,8 @@ export async function handleRkwoApi(req: Request, pathParts: string[]) {
         chain_id: 11155111,
         wallet_address: p.walletAddress,
         owner_addresses: owners,
-        signature_threshold: 2,
+        signature_threshold: owners.length === 1 ? 1 : 2,
+        wallet_type: owners.length === 1 ? 'eoa' : 'safe_multisig',
         is_active: false,
         verification_status: 'pending',
       })
@@ -396,6 +411,37 @@ export async function handleRkwoApi(req: Request, pathParts: string[]) {
       .single();
     if (error) fail(400, error.message);
     return json(data);
+  }
+
+  if (adminPath === 'fundraising/treasury/verify' && method === 'POST') {
+    const p = await req.json().catch(() => fail(400, 'Invalid JSON body.'));
+    if (!p.treasuryId) fail(400, 'Treasury ID is invalid.');
+    const { data: row, error } = await db
+      .from('treasury_wallets')
+      .select('*')
+      .eq('id', p.treasuryId)
+      .maybeSingle();
+    if (error || !row) fail(404, 'Treasury configuration not found.');
+    if (row.network !== 'ethereum-sepolia') fail(400, 'Only Sepolia is enabled.');
+
+    // Single-wallet treasury: activate without Safe 2-of-3 on-chain checks.
+    if (Number(row.signature_threshold) === 1 || (row.owner_addresses || []).length === 1) {
+      await db.from('treasury_wallets').update({ is_active: false }).eq('network', 'ethereum-sepolia');
+      const { error: updateError } = await db
+        .from('treasury_wallets')
+        .update({ verification_status: 'verified', is_active: true })
+        .eq('id', row.id);
+      if (updateError) fail(500, 'Could not activate verified treasury.');
+      return json({
+        success: true,
+        verificationStatus: 'verified',
+        isActive: true,
+        threshold: 1,
+        owners: row.owner_addresses,
+      });
+    }
+
+    return proxyToEdgeFunction(req, path);
   }
 
   if (adminPath === 'fundraising/expenses' && method === 'POST') {

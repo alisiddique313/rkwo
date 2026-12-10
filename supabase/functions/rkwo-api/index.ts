@@ -586,28 +586,34 @@ async function adminRoute(
     path === 'community/admin/fundraising/treasury' &&
     method === 'POST'
   ) {
-    const owners = Array.isArray(p.ownerAddresses)
-      ? p.ownerAddresses
-      : [];
-
-    if (
-      p.network !== 'ethereum-sepolia' ||
-      owners.length !== 3 ||
-      new Set(
-        owners.map((x: string) => String(x).toLowerCase())
-      ).size !== 3
-    ) {
-      fail(
-        400,
-        'Provide three unique owner addresses for Ethereum Sepolia. Mainnet is disabled.'
-      );
+    if (p.network !== 'ethereum-sepolia') {
+      fail(400, 'Only Ethereum Sepolia is enabled. Mainnet is disabled.');
     }
 
+    let walletAddress: string;
     try {
-      owners.forEach((x: string) => getAddress(x));
-      getAddress(p.walletAddress);
+      walletAddress = getAddress(p.walletAddress);
     } catch {
       fail(400, 'Invalid Ethereum address.');
+    }
+
+    const rawOwners = Array.isArray(p.ownerAddresses) && p.ownerAddresses.length
+      ? p.ownerAddresses
+      : [walletAddress];
+
+    let owners: string[];
+    try {
+      owners = rawOwners.map((x: string) => getAddress(x));
+    } catch {
+      fail(400, 'Invalid Ethereum address.');
+    }
+
+    if (owners.length < 1 || owners.length > 3) {
+      fail(400, 'Provide 1 to 3 owner addresses.');
+    }
+
+    if (new Set(owners.map((x) => x.toLowerCase())).size !== owners.length) {
+      fail(400, 'Owner addresses must be unique.');
     }
 
     const { data, error } = await db
@@ -615,11 +621,10 @@ async function adminRoute(
       .insert({
         network: 'ethereum-sepolia',
         chain_id: CHAIN,
-        wallet_address: getAddress(p.walletAddress),
-        owner_addresses: owners.map(
-          (x: string) => getAddress(x)
-        ),
-        signature_threshold: 2,
+        wallet_address: walletAddress,
+        owner_addresses: owners,
+        signature_threshold: owners.length === 1 ? 1 : 2,
+        wallet_type: owners.length === 1 ? 'eoa' : 'safe_multisig',
         is_active: false,
         verification_status: 'pending',
       })
@@ -668,44 +673,46 @@ async function adminRoute(
       fail(400, 'Only Sepolia is enabled.');
     }
 
-    const rpc = provider();
-    const net = await rpc.getNetwork();
+    const expected = (row.owner_addresses as string[]).map(getAddress).sort();
+    const isSingleWallet =
+      Number(row.signature_threshold) === 1 || expected.length === 1;
+    let verifiedOwners = expected;
+    const verifiedThreshold = Number(row.signature_threshold) || (isSingleWallet ? 1 : 2);
 
-    if (Number(net.chainId) !== CHAIN) {
-      fail(400, 'RPC is not Ethereum Sepolia.');
-    }
+    if (!isSingleWallet) {
+      const rpc = provider();
+      const net = await rpc.getNetwork();
 
-    const safe = new Contract(
-      getAddress(row.wallet_address),
-      safeAbi,
-      rpc
-    );
+      if (Number(net.chainId) !== CHAIN) {
+        fail(400, 'RPC is not Ethereum Sepolia.');
+      }
 
-    const [owners, threshold, code] = await Promise.all([
-      safe.getOwners(),
-      safe.getThreshold(),
-      rpc.getCode(row.wallet_address),
-    ]);
-
-    const expected = (
-      row.owner_addresses as string[]
-    ).map(getAddress).sort();
-
-    const actual = (owners as string[])
-      .map(getAddress)
-      .sort();
-
-    if (
-      code === '0x' ||
-      Number(threshold) !== 2 ||
-      actual.length !== 3 ||
-      expected.join().toLowerCase() !==
-        actual.join().toLowerCase()
-    ) {
-      fail(
-        400,
-        'On-chain Safe owners or 2-of-3 threshold do not match.'
+      const safe = new Contract(
+        getAddress(row.wallet_address),
+        safeAbi,
+        rpc
       );
+
+      const [owners, threshold, code] = await Promise.all([
+        safe.getOwners(),
+        safe.getThreshold(),
+        rpc.getCode(row.wallet_address),
+      ]);
+
+      const actual = (owners as string[]).map(getAddress).sort();
+
+      if (
+        code === '0x' ||
+        Number(threshold) !== verifiedThreshold ||
+        actual.length !== expected.length ||
+        expected.join().toLowerCase() !== actual.join().toLowerCase()
+      ) {
+        fail(
+          400,
+          'On-chain Safe owners or threshold do not match.'
+        );
+      }
+      verifiedOwners = actual;
     }
 
     await db
@@ -730,15 +737,15 @@ async function adminRoute(
       'treasury.verified',
       'treasury_wallet',
       row.id,
-      { owners: actual, threshold: 2 }
+      { owners: verifiedOwners, threshold: verifiedThreshold }
     );
 
     return {
       success: true,
       verificationStatus: 'verified',
       isActive: true,
-      threshold: 2,
-      owners: actual,
+      threshold: verifiedThreshold,
+      owners: verifiedOwners,
     };
   }
 
