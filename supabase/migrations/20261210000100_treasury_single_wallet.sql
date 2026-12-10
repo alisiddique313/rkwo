@@ -10,6 +10,12 @@ alter table public.treasury_wallets
   drop constraint if exists treasury_wallets_check;
 
 alter table public.treasury_wallets
+  drop constraint if exists treasury_wallets_owner_addresses_check;
+
+alter table public.treasury_wallets
+  drop constraint if exists treasury_wallets_owner_addresses_check1;
+
+alter table public.treasury_wallets
   add constraint treasury_wallets_signature_threshold_check
   check (signature_threshold >= 1 and signature_threshold <= 3);
 
