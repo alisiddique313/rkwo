@@ -29,18 +29,10 @@ loadEnv(resolve(root, ".env"));
 loadEnv(resolve(root, "apps/web/.env"));
 loadEnv(resolve(root, "apps/web/.env.local"));
 
-const supabaseUrl =
-  process.env.SUPABASE_URL ||
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  `https://${PROJECT_REF}.supabase.co`;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+// SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are auto-injected by Supabase Edge Functions.
+// Do not set secrets whose names start with SUPABASE_ (CLI rejects them).
 const rpc = process.env.SEPOLIA_RPC_URL || "https://rpc.sepolia.org";
 const confirmations = process.env.SEPOLIA_MIN_CONFIRMATIONS || "1";
-
-if (!serviceKey) {
-  console.error("Missing SUPABASE_SERVICE_ROLE_KEY in apps/web/.env (Edge Function secret only).");
-  process.exit(1);
-}
 
 function run(args) {
   const result = spawnSync("pnpm", ["exec", "supabase", ...args], {
@@ -55,7 +47,7 @@ run([
   "functions",
   "deploy",
   "rkwo-api",
-  `--project-ref=${PROJECT_REF}`,
+  `--remote=${PROJECT_REF}`,
   "--no-verify-jwt",
   "--yes",
 ]);
@@ -63,11 +55,10 @@ run([
 run([
   "secrets",
   "set",
-  `--project-ref=${PROJECT_REF}`,
-  `SUPABASE_URL=${supabaseUrl}`,
-  `SUPABASE_SERVICE_ROLE_KEY=${serviceKey}`,
+  `--remote=${PROJECT_REF}`,
+  "--yes",
   `SEPOLIA_RPC_URL=${rpc}`,
   `SEPOLIA_MIN_CONFIRMATIONS=${confirmations}`,
 ]);
 
-console.log("Deployed rkwo-api and set Edge Function secrets.");
+console.log("Deployed rkwo-api. Edge runtime already provides SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");

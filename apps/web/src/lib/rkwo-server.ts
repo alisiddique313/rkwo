@@ -148,18 +148,9 @@ export async function handleRkwoApi(req: Request, pathParts: string[]) {
     });
   }
 
-  if (path === 'community/fundraising/donations/verify' && method === 'POST') {
-    return json(
-      {
-        message:
-          'Donation verification requires the rkwo-api Edge Function. Run: pnpm exec supabase login && pnpm run functions:deploy',
-      },
-      501,
-    );
-  }
-
   if (!path.startsWith('community/admin/')) {
-    return json({ message: 'RKWO endpoint not found.' }, 404);
+    // Public donation verify and any other unhandled public routes go to Edge Function.
+    return proxyToEdgeFunction(req, path);
   }
 
   const { user, role } = await requireAdmin(req, db);
@@ -380,12 +371,128 @@ export async function handleRkwoApi(req: Request, pathParts: string[]) {
     return json(data || []);
   }
 
-  // Blockchain treasury verify / donation verify / expense paid stay on the Edge Function.
-  return json(
-    {
-      message:
-        'This admin action requires the rkwo-api Edge Function. Run: pnpm exec supabase login && pnpm run functions:deploy',
-    },
-    501,
-  );
+  if (adminPath === 'fundraising/treasury' && method === 'POST') {
+    const p = await req.json().catch(() => fail(400, 'Invalid JSON body.'));
+    const owners = Array.isArray(p.ownerAddresses) ? p.ownerAddresses : [];
+    if (
+      p.network !== 'ethereum-sepolia' ||
+      owners.length !== 3 ||
+      new Set(owners.map((x: string) => String(x).toLowerCase())).size !== 3
+    ) {
+      fail(400, 'Provide three unique owner addresses for Ethereum Sepolia. Mainnet is disabled.');
+    }
+    const { data, error } = await db
+      .from('treasury_wallets')
+      .insert({
+        network: 'ethereum-sepolia',
+        chain_id: 11155111,
+        wallet_address: p.walletAddress,
+        owner_addresses: owners,
+        signature_threshold: 2,
+        is_active: false,
+        verification_status: 'pending',
+      })
+      .select('*')
+      .single();
+    if (error) fail(400, error.message);
+    return json(data);
+  }
+
+  if (adminPath === 'fundraising/expenses' && method === 'POST') {
+    const p = await req.json().catch(() => fail(400, 'Invalid JSON body.'));
+    if (
+      !str(p.category, 2, 80) ||
+      !str(p.purpose, 3, 1000) ||
+      !['USDC', 'PKR'].includes(p.currency) ||
+      !['onchain_usdc', 'bank_transfer', 'cash', 'other'].includes(p.paymentMethod) ||
+      !Number.isFinite(Number(p.amount)) ||
+      Number(p.amount) <= 0
+    ) {
+      fail(400, 'Expense details are invalid.');
+    }
+    const { data, error } = await db
+      .from('fund_expenses')
+      .insert({
+        campaign_id: p.campaignId || null,
+        amount: p.amount,
+        currency: p.currency,
+        category: p.category,
+        purpose: p.purpose,
+        payment_method: p.paymentMethod,
+        requested_by: user.id,
+      })
+      .select('*')
+      .single();
+    if (error) fail(400, error.message);
+    return json(data);
+  }
+
+  m = adminPath.match(/^fundraising\/expenses\/([^/]+)\/approval$/);
+  if (m && method === 'POST') {
+    if (!['SUPER_ADMIN', 'FINANCE_MANAGER'].includes(role)) {
+      fail(403, 'Only Super Admin and Finance Manager can approve expenses.');
+    }
+    const p = await req.json().catch(() => fail(400, 'Invalid JSON body.'));
+    if (!['approved', 'rejected'].includes(p.decision)) fail(400, 'Invalid approval request.');
+    const { data: expense, error } = await db
+      .from('fund_expenses')
+      .select('id,status,requested_by')
+      .eq('id', m[1])
+      .maybeSingle();
+    if (error || !expense) fail(404, 'Expense not found.');
+    if (expense.requested_by === user.id) fail(403, 'Requester cannot approve their own expense.');
+    if (expense.status !== 'pending') fail(400, 'Only pending expenses can be decided.');
+    const { error: insertError } = await db.from('expense_approvals').insert({
+      expense_id: m[1],
+      approver_id: user.id,
+      approver_role: role,
+      decision: p.decision,
+      note: p.note || null,
+    });
+    if (insertError) fail(400, 'You may already have submitted a decision for this expense.');
+    const { data: approvals } = await db
+      .from('expense_approvals')
+      .select('approver_role,decision')
+      .eq('expense_id', m[1]);
+    let status = 'pending';
+    if ((approvals || []).some((x) => x.decision === 'rejected')) status = 'rejected';
+    else if (
+      ['SUPER_ADMIN', 'FINANCE_MANAGER'].every((r) =>
+        (approvals || []).some((x) => x.approver_role === r && x.decision === 'approved'),
+      )
+    ) {
+      status = 'approved';
+    }
+    if (status !== 'pending') await db.from('fund_expenses').update({ status }).eq('id', m[1]);
+    return json({ success: true, status, approvals });
+  }
+
+  // On-chain verify / paid flows: forward to deployed Edge Function.
+  return proxyToEdgeFunction(req, path);
+}
+
+async function proxyToEdgeFunction(req: Request, path: string) {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!base) fail(500, 'NEXT_PUBLIC_SUPABASE_URL is missing.');
+
+  const target = `${base}/functions/v1/rkwo-api/${path}${new URL(req.url).search}`;
+  const headers = new Headers();
+  const auth = req.headers.get('Authorization');
+  const contentType = req.headers.get('Content-Type');
+  if (auth) headers.set('Authorization', auth);
+  if (contentType) headers.set('Content-Type', contentType);
+  if (anon) headers.set('apikey', anon);
+
+  const init: RequestInit = { method: req.method, headers };
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    init.body = await req.text();
+  }
+
+  const upstream = await fetch(target, init);
+  const text = await upstream.text();
+  return new Response(text, {
+    status: upstream.status,
+    headers: { 'Content-Type': upstream.headers.get('Content-Type') || 'application/json' },
+  });
 }
